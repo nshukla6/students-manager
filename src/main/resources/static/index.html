@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Students Manager</title>
+<style>
+  :root { --primary:#4f46e5; --bg:#f3f4f6; --danger:#dc2626; }
+  * { box-sizing:border-box; }
+  body { font-family:system-ui,sans-serif; background:var(--bg); margin:0; padding:2rem; color:#111827; }
+  main { max-width:760px; margin:auto; }
+  h1 { margin-top:0; }
+  .card { background:#fff; border-radius:10px; padding:1.25rem; box-shadow:0 1px 3px rgba(0,0,0,.1); margin-bottom:1.5rem; }
+  form { display:grid; grid-template-columns:2fr 1fr 1fr; gap:.75rem; }
+  label { display:flex; flex-direction:column; font-size:.85rem; gap:.25rem; }
+  input { padding:.5rem; border:1px solid #d1d5db; border-radius:6px; font-size:1rem; }
+  .actions { grid-column:1/-1; display:flex; gap:.5rem; }
+  button { padding:.5rem 1rem; border:0; border-radius:6px; cursor:pointer; background:var(--primary); color:#fff; font-size:.9rem; }
+  button.secondary { background:#6b7280; }
+  button.danger { background:var(--danger); }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; padding:.6rem; border-bottom:1px solid #e5e7eb; }
+  td.row-actions { display:flex; gap:.4rem; }
+  #error { color:var(--danger); margin-bottom:1rem; min-height:1.2em; }
+  .empty { text-align:center; color:#6b7280; }
+  @media (max-width:600px) { form { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Students Manager</h1>
+  <div id="error" role="alert"></div>
+
+  <section class="card">
+    <h2 id="form-title">Add student</h2>
+    <form id="student-form">
+      <label>Name <input id="name" required></label>
+      <label>Age <input id="age" type="number" min="1" max="120" required></label>
+      <label>Class <input id="studentClass" required></label>
+      <div class="actions">
+        <button type="submit" id="submit-btn">Add</button>
+        <button type="button" class="secondary" id="cancel-btn" hidden>Cancel</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="card">
+    <table>
+      <thead><tr><th>Name</th><th>Age</th><th>Class</th><th></th></tr></thead>
+      <tbody id="students"></tbody>
+    </table>
+  </section>
+</main>
+
+<script>
+const API = '/api/students';
+const $ = id => document.getElementById(id);
+let editingId = null;
+
+function showError(msg) { $('error').textContent = msg || ''; }
+
+async function api(url, options) {
+  const res = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...options });
+  if (!res.ok) {
+    let msg = res.statusText;
+    try {
+      const pd = await res.json();
+      msg = pd.detail || msg;
+      if (pd.errors) msg += ': ' + Object.values(pd.errors).join(', ');
+    } catch (_) {}
+    throw new Error(msg);
+  }
+  return res.status === 204 ? null : res.json();
+}
+
+async function load() {
+  try {
+    const students = await api(API);
+    const body = $('students');
+    body.replaceChildren();
+    if (!students.length) {
+      const tr = body.insertRow();
+      const td = tr.insertCell();
+      td.colSpan = 4; td.className = 'empty'; td.textContent = 'No students yet';
+      return;
+    }
+    for (const s of students) {
+      const tr = body.insertRow();
+      tr.insertCell().textContent = s.name;
+      tr.insertCell().textContent = s.age;
+      tr.insertCell().textContent = s.studentClass;
+      const td = tr.insertCell();
+      td.className = 'row-actions';
+      const edit = document.createElement('button');
+      edit.textContent = 'Edit';
+      edit.onclick = () => startEdit(s);
+      const del = document.createElement('button');
+      del.textContent = 'Delete'; del.className = 'danger';
+      del.onclick = () => remove(s);
+      td.append(edit, del);
+    }
+  } catch (e) { showError(e.message); }
+}
+
+function startEdit(s) {
+  editingId = s.id;
+  $('name').value = s.name;
+  $('age').value = s.age;
+  $('studentClass').value = s.studentClass;
+  $('form-title').textContent = 'Edit student';
+  $('submit-btn').textContent = 'Save';
+  $('cancel-btn').hidden = false;
+  $('name').focus();
+}
+
+function resetForm() {
+  editingId = null;
+  $('student-form').reset();
+  $('form-title').textContent = 'Add student';
+  $('submit-btn').textContent = 'Add';
+  $('cancel-btn').hidden = true;
+}
+
+async function remove(s) {
+  if (!confirm(`Delete ${s.name}?`)) return;
+  try {
+    await api(`${API}/${s.id}`, { method: 'DELETE' });
+    if (editingId === s.id) resetForm();
+    showError('');
+    load();
+  } catch (e) { showError(e.message); }
+}
+
+$('student-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const payload = {
+    name: $('name').value,
+    age: Number($('age').value),
+    studentClass: $('studentClass').value
+  };
+  try {
+    if (editingId === null) await api(API, { method: 'POST', body: JSON.stringify(payload) });
+    else await api(`${API}/${editingId}`, { method: 'PUT', body: JSON.stringify(payload) });
+    showError('');
+    resetForm();
+    load();
+  } catch (err) { showError(err.message); }
+});
+$('cancel-btn').addEventListener('click', resetForm);
+
+load();
+</script>
+</body>
+</html>
